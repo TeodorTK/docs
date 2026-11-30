@@ -9,6 +9,7 @@ and this project adheres to
 ### Added
 
 - ✨(backend) allow OIDC back-channel logout configuration #2953
+- 🔒️(frontend) add a configurable Content-Security-Policy to the pages #3100
 
 ### Changed
 
