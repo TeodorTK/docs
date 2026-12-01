@@ -9,6 +9,7 @@ and this project adheres to
 ### Added
 
 - ✨(backend) allow OIDC back-channel logout configuration #2953
+- ✨(backend) merge the duplicates when migrating the users to accounts
 
 ### Changed
 
