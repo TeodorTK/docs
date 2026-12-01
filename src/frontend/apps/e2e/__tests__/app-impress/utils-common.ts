@@ -45,6 +45,7 @@ export const CONFIG = {
     ['es-es', 'Español'],
   ],
   LANGUAGE_CODE: 'en-us',
+  POSTHOG_CAPTURE_PAGEVIEW: true,
   POSTHOG_HOST: 'https://eu.i.posthog.com',
   POSTHOG_KEY: null,
   REACTIONS_MAX_PER_COMMENT: 15,
