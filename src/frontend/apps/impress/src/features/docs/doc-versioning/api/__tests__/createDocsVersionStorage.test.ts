@@ -2,7 +2,10 @@ import * as Y from '@y/y';
 import { fromBase64, toBase64 } from 'lib0/buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createDocsVersionStorage } from '../createDocsVersionStorage';
+import {
+  createDocsVersionStorage,
+  getVersionIdBefore,
+} from '../createDocsVersionStorage';
 
 type StorageOptions = Parameters<typeof createDocsVersionStorage>[0];
 
@@ -24,6 +27,7 @@ describe('createDocsVersionStorage', () => {
       },
       docId: 'doc-id',
       fragment: doc.get('document-store'),
+      granularityMs: 60_000,
       ...options,
     });
 
@@ -86,17 +90,20 @@ describe('createDocsVersionStorage', () => {
     }
   });
 
-  it('restores the range and beginning IDs returned by the list', async () => {
+  it('lists the versions grouped across authors, and restores them', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input));
       if (url.pathname.includes('/activity/')) {
-        expect(url.searchParams.get('versions')).toBe('true');
+        expect(Object.fromEntries(url.searchParams)).toMatchObject({
+          versions: 'true',
+          group: 'true',
+          groupByUser: 'false',
+          groupMaxGap: '60000',
+          groupMaxDuration: '60000',
+          groupExclude: 'system',
+        });
         return jsonResponse({
-          activity: [
-            url.searchParams.get('order') === 'asc'
-              ? { from: 100, to: 110, by: [] }
-              : { from: 200, to: 250, by: 'alice, bob' },
-          ],
+          activity: [{ from: 200, to: 250, by: 'alice, bob' }],
         });
       }
       if (url.pathname.includes('/changeset/')) {
@@ -109,56 +116,49 @@ describe('createDocsVersionStorage', () => {
     });
     const storage = createStorage();
     const listed = await storage.list(new AbortController().signal);
-    expect(listed.ok).toBe(true);
     if (!listed.ok) {
       throw new Error('Expected history list');
     }
     expect(listed.value.snapshots.map(({ id, by }) => [id, by])).toEqual([
       ['200-250', ['alice', 'bob']],
-      ['99-99', []],
     ]);
+    expect(listed.value.nextCursor).toBeUndefined();
 
-    for (const { id } of listed.value.snapshots) {
-      expect(await storage.restore?.(id)).toEqual({
-        ok: true,
-        value: undefined,
-      });
-    }
-
-    const changesets = fetchMock.mock.calls.filter(([url]) =>
+    expect(await storage.restore?.('200-250')).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    const [changeset] = fetchMock.mock.calls.filter(([url]) =>
       String(url).includes('/changeset/'),
     );
-    expect(
-      changesets.map(([url]) => new URL(String(url)).searchParams.get('from')),
-    ).toEqual(['251', '100']);
+    expect(new URL(String(changeset[0])).searchParams.get('from')).toBe('251');
   });
 
   it('pages through the history with an opaque cursor', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input));
-      if (url.searchParams.get('order') === 'asc') {
+      if (url.searchParams.has('to')) {
         return jsonResponse({ activity: [{ from: 10, to: 20, by: [] }] });
       }
+      // One more entry than the page holds: there is a next page
+      const limit = Number(url.searchParams.get('limit'));
       return jsonResponse({
-        activity: url.searchParams.has('to')
-          ? [{ from: 10, to: 20, by: [] }]
-          : [
-              { from: 300, to: 350, by: [] },
-              { from: 200, to: 250, by: [] },
-            ],
+        activity: Array.from({ length: limit }, (_, index) => ({
+          from: 10_000 - index * 100,
+          to: 10_050 - index * 100,
+          by: [],
+        })),
       });
     });
-    const storage = createStorage({ activityParams: { limit: 1 } });
+    const storage = createStorage();
     const signal = new AbortController().signal;
 
     const first = await storage.list(signal);
     if (!first.ok) {
       throw new Error('Expected history list');
     }
-    expect(first.value.snapshots.map(({ id }) => id)).toEqual([
-      '300-350',
-      '9-9',
-    ]);
+    expect(first.value.snapshots).toHaveLength(50);
+    expect(first.value.snapshots.at(-1)?.id).toBe('5100-5150');
     expect(first.value.nextCursor).toBeDefined();
 
     const second = await storage.list(signal, first.value.nextCursor);
@@ -168,8 +168,17 @@ describe('createDocsVersionStorage', () => {
     expect(second.value.snapshots.map(({ id }) => id)).toEqual(['10-20']);
     expect(second.value.nextCursor).toBeUndefined();
     const lastUrl = new URL(String(fetchMock.mock.calls.at(-1)?.[0]));
-    expect(lastUrl.searchParams.get('to')).toBe('299');
-    expect(lastUrl.searchParams.get('limit')).toBe('2');
+    expect(lastUrl.searchParams.get('to')).toBe('5099');
+    expect(lastUrl.searchParams.get('limit')).toBe('51');
+    expect(lastUrl.searchParams.get('groupExclude')).toBe('system');
+  });
+
+  it('gives the document just before a version as its baseline', () => {
+    expect(getVersionIdBefore('200-250')).toBe('199-199');
+    expect(getVersionIdBefore('0-250')).toBe('0-0');
+    expect(() => getVersionIdBefore('start')).toThrow(
+      'Invalid version timestamp',
+    );
   });
 
   it.each([

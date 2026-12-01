@@ -9,6 +9,7 @@ and this project adheres to
 ### Added
 
 - ✨(backend) allow OIDC back-channel logout configuration #2953
+- ✨(frontend) show the authors and the changes of each version #3038
 - ✨(frontend) mark the current user in mention suggestions #3032
 
 ### Changed
