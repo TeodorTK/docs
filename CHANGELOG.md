@@ -10,6 +10,7 @@ and this project adheres to
 
 - ✨(backend) allow OIDC back-channel logout configuration #2953
 - ✨(frontend) show the authors and the changes of each version #3038
+- 🐛(yhub) refuse the outdated clients that crash on yjs 14 documents #3038
 - ✨(frontend) mark the current user in mention suggestions #3032
 
 ### Changed
